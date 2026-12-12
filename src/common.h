@@ -74,6 +74,7 @@ struct Settings {
     // experimental switches, all off = as before
     std::atomic<bool> hudLock{false};     // pixels still for over a second are taken from the real frame in generated ones
     std::atomic<bool> cutTest{false};     // grid + histogram scene cut test with flash rejection, instead of the single mean difference
+    std::atomic<bool> assume30{false}; // session only; opt in for known 30 fps content
     std::atomic<bool> repeatTol{false};   // a repeated frame may differ by a few levels (noisy usb cards), instead of exact
     std::atomic<bool> ptsTime{false};     // presents timed from the capture timestamps with a tracked offset, instead of arrival time
     std::atomic<bool> enhanceReal{false}; // the net runs on real frames only, generated ones reuse its stored change where still

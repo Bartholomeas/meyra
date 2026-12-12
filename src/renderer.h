@@ -79,6 +79,7 @@ void setScale(double backingScale);  // main thread, for the overlay size
 // sources call these
 void beginSource(double frameDur, bool sameSource); // before a source starts: forget the previous one (levels survive a restart of the same source)
 void setFrameDur(double sec);
+bool assuming30();
 void applyColour();                  // main thread: gSet.colour changed
 void applyDrawables();               // main thread: gSet.drawables changed
 void signalChanged();                // the source's signal changed format: levels detection starts over

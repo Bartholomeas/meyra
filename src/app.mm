@@ -15,6 +15,7 @@
 #include "common.h"
 #include "display.h"
 #include "framegen.h"
+#include "cadence.h"
 #include "detail.h"
 #include "flyhigh.h"
 #include "blocks.h"
@@ -319,6 +320,7 @@ static const Tip kTips[] = {
     {"hudclear", "hud areas", "forgets every marked rectangle"},
     {"hudshow", "show hud areas", "outlines the marked rectangles on the picture while the status overlay is on, compact or with the switches. with the overlay off the picture is clean"},
     {"cuttest", "cut test", "a closer look at whether two frames are a scene cut, so no frame is generated across one. a flash does not count as a cut (experimental)"},
+    {"assume30", "assume 30 fps", "for known 30 fps content in a 60 hz capture: use every other input frame for interpolation. disable for 60 fps content (experimental)"},
     {"repeattol", "tolerant repeats", "a repeated frame may differ by a few levels and still count as a repeat. for capture devices with a noisy signal (experimental)"},
     {"ptstime", "capture clock", "frames are timed by the capture device's clock instead of by when they arrived (experimental)"},
     {"repeatroll", "skip after a lasting backlog", "a frame is only skipped to catch up when the screen has been behind for half a second without a break, not at the first late frame (experimental)"},
@@ -1382,6 +1384,7 @@ static NSString *sideDimName() { float v = gSet.sideDim; return v > 0.78f ? @"ve
         else if ([why isEqual:@"starting"]) [o addObject:@"frame generation starting"];
         else [o addObject:[@"frame generation idle: " stringByAppendingString:[why componentsSeparatedByString:@" ("].firstObject]];
     }
+    if (gSet.assume30) [o addObject:renderer::assuming30() ? @"assume 30 fps active" : @"assume 30 fps idle"];
     [o addObject:renderer::fullRange() ? @"levels (full range)" : @"levels (video range)"];
     bool anyNet = did(kDidPreE) || did(kDidE0) || did(kDidE1) || did(kDidE2);
     if (did(kDidE1)) [o addObject:net];
@@ -2009,6 +2012,12 @@ static int recSecs() { id v = [NSUserDefaults.standardUserDefaults objectForKey:
     else if ([c isEqual:@"hudclear"]) { gSet.hudN = 0; settingsSave("hudRects"); _view.marking = NO; logLine("hud areas: none"); }
     else if ([c isEqual:@"hudshow"]) { gSet.hudShow = !gSet.hudShow; settingsSave("hudShow"); [_view showAreas:0]; }
     else if ([c isEqual:@"cuttest"]) { gSet.cutTest = !gSet.cutTest; settingsSave("cutTest"); }
+    else if ([c isEqual:@"assume30"]) {
+        gSet.assume30 = arg ? arg.boolValue : !gSet.assume30;
+        brief = !gSet.assume30 ? @"assume 30 fps off"
+              : renderer::assuming30() ? @"assume 30 fps on: skips alternate input frames"
+              : @"assume 30 fps selected: needs frame generation, 60 hz input and output rate off";
+    }
     else if ([c isEqual:@"repeattol"]) { gSet.repeatTol = !gSet.repeatTol; settingsSave("repeatTol"); }
     else if ([c isEqual:@"ptstime"]) { gSet.ptsTime = !gSet.ptsTime; settingsSave("ptsTime"); }
     else if ([c isEqual:@"repeatroll"]) { gSet.repeatRoll = !gSet.repeatRoll; settingsSave("repeatRoll"); }
@@ -2741,6 +2750,7 @@ static NSMenu *submenu(NSMenu *parent, NSString *title) {
     [mo addItem:item(@"Clear HUD Areas", @"hudclear", nil)];
     [mo addItem:item(@"Show HUD Areas", @"hudshow", nil)];
     [mo addItem:item(@"Better Scene Cut Test", @"cuttest", nil)];
+    [mo addItem:item(@"Assume 30 FPS in 60 Hz Input (Experimental)", @"assume30", nil)];
     [mo addItem:item(@"Tolerant Repeat Detection", @"repeattol", nil)];
     [mo addItem:item(@"Time Frames by Capture Clock", @"ptstime", nil)];
     [mo addItem:item(@"Skip Only After a Lasting Backlog", @"repeatroll", nil)];
@@ -3032,6 +3042,7 @@ static NSMenu *submenu(NSMenu *parent, NSString *title) {
     else if ([c isEqual:@"hudclear"]) enabled = gSet.hudN > 0;
     else if ([c isEqual:@"hudshow"]) on = gSet.hudShow;
     else if ([c isEqual:@"cuttest"]) { on = gSet.cutTest; enabled = !pass; }
+    else if ([c isEqual:@"assume30"]) { on = gSet.assume30; enabled = !pass && !gSet.rate && gSet.frameGen; }
     else if ([c isEqual:@"repeattol"]) { on = gSet.repeatTol; enabled = !pass; }
     else if ([c isEqual:@"ptstime"]) { on = gSet.ptsTime; enabled = !pass; }
     else if ([c isEqual:@"repeatroll"]) on = gSet.repeatRoll; // passthrough drains too
@@ -3512,6 +3523,20 @@ static int selfTest() {
           && !strcmp(detailKeyWhy(true, true, "", true, 0, 1920, 1080), "does nothing while plain passthrough is on"));
     check("shift + T on: idle note for frame generation off, then noise filter, else none",
           !strcmp(detailKeyIdle(true, false), ", idle: frame generation off (G)") && !strcmp(detailKeyIdle(true, true), ", idle: noise filter on") && !*detailKeyIdle(false, true));
+    cadence::Assumed30 alternating;
+    bool follows = true;
+    for (int i = 0; i < 120; ++i) {
+        follows &= alternating.next(i / 60.0, 1.0 / 60) == (i % 2 != 0);
+    }
+    check("assume 30 fps: alternates at 60 hz and restarts after a timestamp gap",
+          follows && !alternating.next(2.2, 1.0 / 60) && alternating.next(2.2 + 1.0 / 60, 1.0 / 60)
+          && !alternating.next(0, 1.0 / 60));
+    check("assume 30 fps: opt-in, 59.94/60 hz only, frame generation on and output rate off",
+          !cadence::assume30Active(false, 1.0 / 60, true, 0)
+          && cadence::assume30Active(true, 1.0 / 59.94, true, 0)
+          && !cadence::assume30Active(true, 1.0 / 30, true, 0)
+          && !cadence::assume30Active(true, 1.0 / 60, false, 0)
+          && !cadence::assume30Active(true, 1.0 / 60, true, 2));
     bad += debugreport::scrubTest();
     bad += audiomatch::selfTest();
     bad += audioout::selfTest();

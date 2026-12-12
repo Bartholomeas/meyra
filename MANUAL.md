@@ -754,6 +754,11 @@ turn them on.
   histogram both apart, or cells apart and nothing lining up. a brightness jump with the same picture
   underneath is a flash and gets its frame, and so does the frame after a jump that is back where the picture
   was before. pairs that are neither still go by the old limit, so very fast motion is skipped as before.
+- **assume 30 fps in 60 hz input** (experimental): for known 30 fps games whose repeated pictures
+  are too different for the repeat detector. keeps every other input frame and attempts to generate
+  the in-between. needs frame generation, a nominal 59.94/60 hz input and output rate off.
+  the overlay shows when it is active. enable it per session, and switch it off for 60 fps content
+  or irregular input. changing sources clears it.
 - **tolerant repeats** (experimental): meyra tells a 30 fps game in a 60 hz signal by its repeated frames, and
   a repeat has to match bit for bit (bar 10 of 2048 samples). some usb capture cards hand repeats back with
   a fifth of the pixels one level off: every frame then looks new and frame generation stops. with the switch a

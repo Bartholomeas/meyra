@@ -2731,6 +2731,12 @@ static int rollOf(const Profile &cur, const Profile &prev) {
 
 // repeatTol: the tolerant test's own samples, of the last NEW frame (cadence.h)
 static cadence::Sig gTolSig, gTolNow; static bool gHaveTol;
+static cadence::Assumed30 gAssumed30;
+
+bool assuming30() {
+    return cadence::assume30Active(gSet.assume30, gFrameDur, effFrameGen(), gSet.rate) && framegen::available();
+}
+
 static cadence::PtsClock gClock; // ptsTime. capture thread only
 
 void submit(CVPixelBufferRef pb, double arrival, double captured, bool late, double pts) {
@@ -2746,14 +2752,17 @@ void submit(CVPixelBufferRef pb, double arrival, double captured, bool late, dou
     gClockFed = (gSet.ptsTime || (rclock && rateRuns())) && pts >= 0;
     if (gClockFed) when = gClock.feed(pts, arrival, gFrameDur);
     else if (gClock.n) gClock = cadence::PtsClock();
+    bool assume = assuming30();
+    if (!assume) gAssumed30 = {};
     if (lockLuma(pb, l)) {
         Sig g; Profile p; int dark;
         analyse(l, g, p, dark, darkest);
-        if (tol) cadence::sig(l, gTolNow);
+        if (tol && !assume) cadence::sig(l, gTolNow);
         CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
         static int rolledRun; // a real roll is a frame or two. more in a row is the detector fooled: let the picture through
         if (!(gHaveProf && rollOf(p, gProf))) rolledRun = 0;
         else if (!gSet.passthrough && ++rolledRun <= 2) { // screen keeps the last good frame. passthrough shows it as it came
+            gAssumed30 = {};
             bump(&Stats::rolled);
             CFRelease(pb);
             return;
@@ -2766,14 +2775,21 @@ void submit(CVPixelBufferRef pb, double arrival, double captured, bool late, dou
         repeat = nd <= kRepeatSlack;
         gSig = g; gHaveSig = true;
         changed = repeat && nd > 0;
-        if (tol) { // instead of the exact test. the first frame after switching on is new
+        if (assume) {
+            repeat = gAssumed30.next(pts >= 0 ? pts : arrival, gFrameDur);
+            changed = false;
+            gHaveTol = false;
+        } else if (tol) { // instead of the exact test. the first frame after switching on is new
             cadence::SigDiff d = gHaveTol ? cadence::sigDiff(gTolNow, gTolSig) : cadence::SigDiff();
             repeat = d.same; changed = d.changed;
             if (repeat) { over = d.over; shift = d.shift; }
             else { gTolSig = gTolNow; gHaveTol = true; }
         } else gHaveTol = false;
         if (changed) bump(&Stats::nearRepeats);
-    } else gHaveTol = false;
+    } else {
+        gHaveTol = false;
+        gAssumed30 = {};
+    }
     os_unfair_lock_lock(&gLock);
     gS.in++;
     if (darkest < gS.darkest) gS.darkest = darkest;
@@ -2797,6 +2813,8 @@ void submit(CVPixelBufferRef pb, double arrival, double captured, bool late, dou
 void noSignalFrame() { bump(&Stats::nosignal); }
 
 void beginSource(double frameDur, bool sameSource) {
+    gAssumed30 = {};
+    if (!sameSource) gSet.assume30 = false;
     gHaveSig = gHaveProf = gHaveTol = false;
     gClock = cadence::PtsClock(); // the old source has stopped, the new one has not started
     if (!sameSource) { gFullSeen = false; gDarkFrames = 0; }

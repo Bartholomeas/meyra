@@ -22,6 +22,23 @@ struct Luma {
     uint8_t at(int x, int y) const { return base[(size_t)y * rb + (size_t)x * step + off]; }
 };
 
+struct Assumed30 {
+    double last = -1;
+    bool repeat = false;
+
+    bool next(double timestamp, double period) {
+        double gap = timestamp - last;
+        // Restart with a real frame after a discontinuity or missed input frame.
+        repeat = last >= 0 && gap > 0 && gap < 1.5 * period && !repeat;
+        last = timestamp;
+        return repeat;
+    }
+};
+
+inline bool assume30Active(bool requested, double period, bool generating, int outputRate) {
+    return requested && generating && outputRate == 0 && period >= 1.0 / 61 && period <= 1.0 / 59;
+}
+
 // --- tolerant repeats (repeatTol)
 // some usb cards do not hand a repeated frame back bit for bit: about 18% of the pixels come a level off, a few
 // hundred two. the exact test then calls every frame new and frame generation stops. so: one sample of every 4x4
